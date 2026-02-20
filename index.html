@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Подслушка 17 школа</title>
+<style>
+  body { font-family: Arial; background:#121212; color:#fff; margin:0; }
+  header { background:#2f2f5e; padding:20px; text-align:center; font-size:24px; }
+  main { max-width:600px; margin:20px auto; }
+  button { background:#4a90e2; border:none; padding:10px 20px; color:white; cursor:pointer; margin:5px; border-radius:5px;}
+  input, textarea { width:100%; padding:10px; margin:5px 0; border-radius:5px; border:none;}
+  .post { background:#1f1f2f; padding:10px; margin:10px 0; border-radius:8px;}
+  .admin-panel { background:#2f2f5e; padding:10px; margin:10px 0; border-radius:8px;}
+</style>
+</head>
+<body>
+
+<header>Подслушка 17 школа</header>
+<main>
+  <div id="auth-section">
+    <h3>Регистрация / Вход</h3>
+    <input type="text" id="nickname" placeholder="Никнейм">
+    <input type="password" id="password" placeholder="Пароль">
+    <button onclick="register()">Регистрация</button>
+    <button onclick="login()">Вход</button>
+  </div>
+
+  <div id="post-section" style="display:none;">
+    <h3>Создать историю</h3>
+    <textarea id="post-text" placeholder="Что произошло?"></textarea>
+    <button onclick="createPost()">Поделиться</button>
+
+    <h3>Лента историй</h3>
+    <div id="posts"></div>
+  </div>
+
+  <div id="admin-section" style="display:none;">
+    <h3>Админ-панель</h3>
+    <input type="password" id="admin-pass" placeholder="Введите пароль 0705">
+    <button onclick="loginAdmin()">Войти в админку</button>
+    <div id="admin-panel" class="admin-panel" style="display:none;">
+      <h4>Управление пользователями и постами</h4>
+      <div id="users-list"></div>
+      <div id="posts-admin"></div>
+    </div>
+  </div>
+</main>
+
+<!-- Firebase -->
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-firestore-compat.js"></script>
+
+<script>
+  // Конфиг Firebase (замени на свой!)
+  const firebaseConfig = {
+    apiKey: "ВАШ_API_KEY",
+    authDomain: "ВАШ_PROJECT_ID.firebaseapp.com",
+    projectId: "ВАШ_PROJECT_ID",
+    storageBucket: "ВАШ_PROJECT_ID.appspot.com",
+    messagingSenderId: "ВАШ_SENDER_ID",
+    appId: "ВАШ_APP_ID"
+  };
+  firebase.initializeApp(firebaseConfig);
+  const db = firebase.firestore();
+
+  let currentUser = null;
+
+  // Регистрация
+  async function register(){
+    const nickname = document.getElementById('nickname').value;
+    const password = document.getElementById('password').value;
+    if(!nickname || !password) return alert('Заполните все поля');
+    
+    // Проверка на существование
+    const existing = await db.collection('users').where('nickname','==',nickname).get();
+    if(!existing.empty) return alert('Никнейм занят');
+    
+    const doc = await db.collection('users').add({nickname, password, isAdmin:false, banned:false});
+    currentUser = {id:doc.id, nickname};
+    document.getElementById('auth-section').style.display='none';
+    document.getElementById('post-section').style.display='block';
+    loadPosts();
+  }
+
+  // Вход
+  async function login(){
+    const nickname = document.getElementById('nickname').value;
+    const password = document.getElementById('password').value;
+    const snapshot = await db.collection('users').where('nickname','==',nickname).where('password','==',password).get();
+    if(snapshot.empty) return alert('Неверный никнейм или пароль');
+    currentUser = {id:snapshot.docs[0].id, nickname};
+    document.getElementById('auth-section').style.display='none';
+    document.getElementById('post-section').style.display='block';
+    loadPosts();
+  }
+
+  // Создать пост
+  async function createPost(){
+    const text = document.getElementById('post-text').value;
+    if(!text) return alert('Введите текст');
+    await db.collection('posts').add({
+      text,
+      author: currentUser.nickname,
+      timestamp: firebase.firestore.FieldValue.serverTimestamp()
+    });
+    document.getElementById('post-text').value='';
+  }
+
+  // Загрузка постов
+  function loadPosts(){
+    db.collection('posts').orderBy('timestamp','desc').onSnapshot(snapshot=>{
+      const postsDiv = document.getElementById('posts');
+      postsDiv.innerHTML='';
+      snapshot.forEach(doc=>{
+        const data = doc.data();
+        const div = document.createElement('div');
+        div.className='post';
+        div.innerHTML=`<p>${data.text}</p>`;
+        postsDiv.appendChild(div);
+      });
+    });
+  }
+
+  // Админ-панель
+  function loginAdmin(){
+    const pass = document.getElementById('admin-pass').value;
+    if(pass!=='0705') return alert('Неверный пароль');
+    document.getElementById('admin-panel').style.display='block';
+    loadAdminPanel();
+  }
+
+  async function loadAdminPanel(){
+    // Пользователи
+    const usersSnapshot = await db.collection('users').get();
+    const usersDiv = document.getElementById('users-list');
+    usersDiv.innerHTML='<h5>Пользователи:</h5>';
+    usersSnapshot.forEach(doc=>{
+      const u = doc.data();
+      const div = document.createElement('div');
+      div.innerHTML=`${u.nickname} | Admin: ${u.isAdmin} <button onclick="banUser('${doc.id}')">Бан</button>`;
+      usersDiv.appendChild(div);
+    });
+
+    // Посты
+    const postsSnapshot = await db.collection('posts').get();
+    const postsDiv = document.getElementById('posts-admin');
+    postsDiv.innerHTML='<h5>Посты:</h5>';
+    postsSnapshot.forEach(doc=>{
+      const p = doc.data();
+      const div = document.createElement('div');
+      div.innerHTML=`${p.text} <button onclick="deletePost('${doc.id}')">Удалить</button>`;
+      postsDiv.appendChild(div);
+    });
+  }
+
+  async function banUser(uid){
+    if(confirm('Забанить пользователя?')) await db.collection('users').doc(uid).update({banned:true});
+  }
+  async function deletePost(pid){
+    if(confirm('Удалить пост?')) await db.collection('posts').doc(pid).delete();
+  }
+</script>
+
+</body>
+</html>
